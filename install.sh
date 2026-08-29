@@ -1,57 +1,56 @@
 #!/usr/bin/env bash
-# One-shot installer for the Comfast CF-922AC (MediaTek MT7612U) on pwnagotchi.
-# Idempotent and reversible (see uninstall.sh). Does NOT disable the internal
-# Wi-Fi — that's the lock-yourself-out step, left as a documented manual action.
+# Simple, recommended setup for the Comfast CF-922AC on pwnagotchi.
 #
-# Usage:  sudo ./install.sh [COUNTRY]      (COUNTRY defaults to NL)
+# Strategy: disable the internal Wi-Fi so the dongle becomes wlan0, and let
+# pwnagotchi's STOCK monitor tooling handle it (no custom scripts/udev/systemd).
+#
+# This script also cleans up the "advanced" (wlan1mon) machinery if it was
+# installed before, so it doubles as a revert-to-simple. It does NOT flip
+# disable-wifi itself (the lock-yourself-out step) unless you pass --disable-internal.
+#
+# Usage:  sudo ./install.sh [COUNTRY] [--disable-internal]
 set -euo pipefail
 
-COUNTRY="${1:-NL}"
-CFG="/etc/pwnagotchi/config.toml"
-HERE="$(cd "$(dirname "$0")" && pwd)"
-SRC="$HERE/scripts"
+COUNTRY="NL"
+DISABLE_INTERNAL=0
+for a in "$@"; do
+  case "$a" in
+    --disable-internal) DISABLE_INTERNAL=1 ;;
+    *) COUNTRY="$a" ;;
+  esac
+done
 
+CFG="/etc/pwnagotchi/config.toml"
+BOOT="/boot/firmware/config.txt"
 log()  { printf '\033[32m[+]\033[0m %s\n' "$*"; }
 warn() { printf '\033[33m[!]\033[0m %s\n' "$*"; }
 die()  { printf '\033[31m[x]\033[0m %s\n' "$*" >&2; exit 1; }
 
 [ "$(id -u)" -eq 0 ] || die "run with sudo"
 [ -f "$CFG" ]        || die "config not found at $CFG — is this a pwnagotchi?"
-[ -d "$SRC" ]        || die "scripts/ not found next to this installer"
 
-# --- 1. detect the dongle -------------------------------------------------
+# --- chipset check --------------------------------------------------------
 if lsusb | grep -qi '0e8d:7612'; then
-  log "MediaTek MT7612U detected (in-kernel mt76x2u, no driver build needed)"
+  log "MediaTek MT7612U detected (in-kernel mt76x2u — no driver build)"
 elif lsusb | grep -qiE '0bda:(8812|881a|8813)'; then
-  die "Realtek RTL8812AU detected — install the DKMS driver first (see README), then re-run."
+  warn "Realtek RTL8812AU detected — build the DKMS driver first (see README), then re-run."
 else
-  warn "No known CF-922AC dongle found in lsusb."
-  warn "Plug it into the USB (host) port and re-run. Continuing anyway in 5s..."
-  sleep 5
+  warn "No known CF-922AC dongle in lsusb — plug it in. Continuing in 5s..."; sleep 5
 fi
 
-# --- 2. monitor scripts (with the essential PATH fix) --------------------
-install -m0755 "$SRC/dongle-monstart" /usr/local/bin/dongle-monstart
-install -m0755 "$SRC/dongle-monstop"  /usr/local/bin/dongle-monstop
-sed -i "s|^iw reg set .*|iw reg set ${COUNTRY} || true|" /usr/local/bin/dongle-monstart
-log "installed /usr/local/bin/dongle-monstart + dongle-monstop (country=${COUNTRY})"
+# --- remove any 'advanced' machinery from a previous run ------------------
+if [ -e /etc/systemd/system/dongle-mon.service ]; then
+  systemctl disable --now dongle-mon.service >/dev/null 2>&1 || true
+  rm -f /etc/systemd/system/dongle-mon.service; systemctl daemon-reload
+  log "removed dongle-mon.service"
+fi
+if [ -e /etc/udev/rules.d/70-wifi-dongle.rules ]; then
+  rm -f /etc/udev/rules.d/70-wifi-dongle.rules; udevadm control --reload
+  log "removed udev name-lock (dongle will enumerate as wlan0)"
+fi
+rm -f /usr/local/bin/dongle-monstart /usr/local/bin/dongle-monstop 2>/dev/null || true
 
-# --- 3. udev name lock (dongle -> wlan1) ---------------------------------
-install -m0644 "$SRC/70-wifi-dongle.rules" /etc/udev/rules.d/70-wifi-dongle.rules
-udevadm control --reload
-log "udev rule installed (dongle pinned to wlan1)"
-
-# --- 4. regulatory domain (persistent) -----------------------------------
-raspi-config nonint do_wifi_country "$COUNTRY" 2>/dev/null && \
-  log "reg domain set to ${COUNTRY}" || warn "could not persist country via raspi-config"
-
-# --- 5. boot-time monitor service (fixes startup race) -------------------
-install -m0644 "$SRC/dongle-mon.service" /etc/systemd/system/dongle-mon.service
-systemctl daemon-reload
-systemctl enable dongle-mon.service >/dev/null 2>&1 || true
-log "dongle-mon.service enabled (creates wlan1mon before pwnagotchi)"
-
-# --- 6. config.toml edits (backup + idempotent) --------------------------
+# --- stock config (idempotent) -------------------------------------------
 cp -n "$CFG" "${CFG}.bak-comfast" && log "backed up config to ${CFG}.bak-comfast" || true
 
 set_main_key() {  # key value
@@ -61,14 +60,13 @@ set_main_key() {  # key value
   elif grep -qE '^\[main\]' "$CFG"; then
     sed -i "/^\[main\]/a ${key} = ${val}" "$CFG"
   else
-    die "no [main] table and no '${key}' key in $CFG — edit it by hand (see README)"
+    warn "no [main] table and no '${key}' — leaving config alone for that key"
   fi
 }
-
-set_main_key iface        '"wlan1mon"'
-set_main_key mon_start_cmd '"/usr/local/bin/dongle-monstart"'
-set_main_key mon_stop_cmd  '"/usr/local/bin/dongle-monstop"'
-log "config.toml: iface + mon_start/stop pointed at the dongle"
+set_main_key iface        '"wlan0mon"'
+set_main_key mon_start_cmd '"/usr/bin/monstart"'
+set_main_key mon_stop_cmd  '"/usr/bin/monstop"'
+log "config.toml: stock monitor settings (wlan0mon + /usr/bin/monstart)"
 
 # disable fix_services (Broadcom-only babysitter)
 if grep -qE '^\[main\.plugins\.fix_services\]' "$CFG"; then
@@ -78,20 +76,33 @@ else
 fi
 log "config.toml: fix_services disabled"
 
-# --- done ----------------------------------------------------------------
-cat <<EOF
+# --- 5 GHz country --------------------------------------------------------
+raspi-config nonint do_wifi_country "$COUNTRY" 2>/dev/null && \
+  log "reg domain set to ${COUNTRY}" || warn "couldn't set country via raspi-config"
 
-$(log "Install complete.")
+# --- optional: disable internal Wi-Fi ------------------------------------
+already_off() { grep -qE '^[[:space:]]*dtoverlay=disable-wifi' "$BOOT"; }
+if [ "$DISABLE_INTERNAL" -eq 1 ] && [ -f "$BOOT" ]; then
+  cp -n "$BOOT" "${BOOT}.bak-comfast" || true
+  if already_off; then log "internal Wi-Fi already disabled in $BOOT"
+  else
+    if grep -qE '^[[:space:]]*#dtoverlay=disable-wifi[[:space:]]*$' "$BOOT"; then
+      sed -i '0,/^[[:space:]]*#dtoverlay=disable-wifi[[:space:]]*$/s//dtoverlay=disable-wifi/' "$BOOT"
+    else
+      printf '\ndtoverlay=disable-wifi\n' >> "$BOOT"
+    fi
+    log "internal Wi-Fi disabled in $BOOT"
+  fi
+fi
 
-Next steps:
-  1) sudo systemctl restart pwnagotchi
-  2) verify it hops (2.4 + 5 GHz):
-       for i in \$(seq 1 6); do iw dev wlan1mon info | grep -i channel; sleep 2; done
-
-FINAL (optional) — go dongle-only by disabling the internal Wi-Fi. This makes
-bt-tether your ONLY access path, so confirm SSH-over-bt-tether works first:
-  - uncomment 'dtoverlay=disable-wifi' in /boot/firmware/config.txt
-  - sudo reboot
-
-Undo everything: sudo ./uninstall.sh
-EOF
+# --- done -----------------------------------------------------------------
+echo
+log "Done."
+if already_off 2>/dev/null; then
+  echo "Internal Wi-Fi is disabled -> the dongle will be wlan0. Reboot:  sudo reboot"
+else
+  echo "FINAL step (do it yourself once bt-tether SSH is confirmed):"
+  echo "  uncomment 'dtoverlay=disable-wifi' in $BOOT   (or re-run with --disable-internal)"
+  echo "  then: sudo reboot"
+fi
+echo "After reboot, verify:  for i in \$(seq 1 6); do iw dev wlan0mon info | grep -i channel; sleep 2; done"
