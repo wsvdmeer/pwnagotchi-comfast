@@ -25,11 +25,11 @@ Guide for adding a **Comfast CF‑922AC** USB Wi‑Fi dongle to a **pwnagotchi**
 ## The single‑USB‑port problem (Pi Zero 2 W)
 The Zero has one OTG data port. If you use **USB‑gadget networking** (`usb0`) for SSH,
 that port is in *peripheral* mode and **cannot host the dongle** — and switching it to
-*host* mode ends the `usb0` SSH session. Plan a second way in **before** you switch:
+*host* mode ends the `usb0` SSH session. So this guide uses **Bluetooth (bt‑tether)**
+for management access, which is independent of USB and survives the swap:
 - **bt‑tether (Bluetooth) + Termux** — `sshd` listens on all interfaces, so from the
-  phone: `ssh pi@<hostname>.local` (mDNS) or the tether IP. Independent of USB.
-- **Internal Wi‑Fi as a client** — join your home network so you can SSH over Wi‑Fi
-  (only useful if the *dongle* is the monitor iface, freeing the internal chip).
+  phone: `ssh pi@<hostname>.local` (mDNS) or the tether IP. Independent of USB, and
+  it keeps working after the internal Wi‑Fi is disabled (below).
 
 ### Host (OTG) mode
 The dongle needs the port in **host** mode. Confirm with:
@@ -78,15 +78,15 @@ Then restart: `sudo systemctl restart pwnagotchi`. pwnagotchi/bettercap brings
 `wlan1` up in monitor mode as `wlan1mon` and starts channel‑hopping — at which point
 the dongle's LED usually lights/blinks.
 
-**Optional — disable the internal Wi‑Fi** so only the dongle is used. Uncomment in
+**Disable the internal Wi‑Fi** so only the dongle is used. Uncomment in
 `/boot/firmware/config.txt`:
 ```
 dtoverlay=disable-wifi
 ```
 …and disable the `fix_services` plugin (it babysits the internal chip). Reboot.
-> With the internal radio off you lose that access path — make sure bt‑tether/Termux
-> (or a wired path) works **first**. Many people instead keep the internal chip for
-> management and only use the dongle for pwning.
+> With the internal radio off, **bt‑tether is your only remote access path** — confirm
+> you can SSH in over bt‑tether/Termux **before** you disable it, or a flaky tether
+> can lock you out until the next reboot.
 
 ## Access over Termux (bt‑tether)
 ```bash
