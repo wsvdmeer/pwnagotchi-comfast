@@ -1,0 +1,5 @@
+#!/bin/bash
+# Tear down the dongle's monitor interface.
+export PATH=/usr/sbin:/sbin:/usr/bin:/bin
+iw dev wlan1mon del 2>/dev/null || true
+ip link set wlan1 up 2>/dev/null || true

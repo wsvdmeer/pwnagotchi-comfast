@@ -1,0 +1,17 @@
+[Unit]
+# Create wlan1mon BEFORE pwnagotchi starts. pwnagotchi reads the interface's
+# channel list at init; if wlan1mon doesn't exist yet it gets an empty list and
+# parks recon on channel 1 (stuck face, no hopping). Building the interface here
+# first fixes that startup race.
+Description=Create MT7612U monitor interface (wlan1mon) before pwnagotchi
+After=sys-subsystem-net-devices-wlan1.device
+Wants=sys-subsystem-net-devices-wlan1.device
+Before=pwnagotchi.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/dongle-monstart
+
+[Install]
+WantedBy=multi-user.target

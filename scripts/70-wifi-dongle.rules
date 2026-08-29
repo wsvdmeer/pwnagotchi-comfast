@@ -1,0 +1,5 @@
+# Lock the Comfast CF-922AC (MediaTek MT7612U) to a stable name: wlan1.
+# Interface names depend on enumeration order otherwise, so pin it by USB ID
+# to keep main.iface = "wlan1mon" pointing at the right radio across reboots.
+# Install to: /etc/udev/rules.d/70-wifi-dongle.rules  then: udevadm control --reload
+SUBSYSTEM=="net", ACTION=="add", KERNEL=="wlan*", SUBSYSTEMS=="usb", ATTRS{idVendor}=="0e8d", ATTRS{idProduct}=="7612", NAME="wlan1"

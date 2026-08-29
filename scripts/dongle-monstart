@@ -1,0 +1,12 @@
+#!/bin/bash
+# Bring up a monitor interface (wlan1mon) on the MT7612U dongle.
+# IMPORTANT: force a full PATH — pwnagotchi runs mon_start_cmd through
+# bettercap's shell, which has a minimal PATH that does NOT include /sbin,
+# so bare `iw`/`ip` are not found and the interface never gets created.
+export PATH=/usr/sbin:/sbin:/usr/bin:/bin
+set -e
+iw reg set NL || true                      # your country; unlocks 5 GHz TX
+iw dev wlan1mon del 2>/dev/null || true
+ip link set wlan1 down
+iw phy phy0 interface add wlan1mon type monitor
+ip link set wlan1mon up
