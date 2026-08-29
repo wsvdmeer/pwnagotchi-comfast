@@ -46,14 +46,8 @@ on the MediaTek chip. So the **stock config** (`iface = "wlan0mon"`,
 5. **Reboot:** `sudo reboot`
 
 Leave `iface`, `mon_start_cmd`, `mon_stop_cmd` at their **stock defaults**
-(`wlan0mon`, `/usr/bin/monstart`, `/usr/bin/monstop`).
-
-**Or one command** (does steps 2–3, resets to stock config, then tells you to do 4–5):
-```bash
-git clone https://github.com/wsvdmeer/pwnagotchi-comfast
-cd pwnagotchi-comfast
-sudo ./install.sh NL
-```
+(`wlan0mon`, `/usr/bin/monstart`, `/usr/bin/monstop`) — that's the whole point: no
+custom tooling needed.
 
 ### Verify
 ```bash
