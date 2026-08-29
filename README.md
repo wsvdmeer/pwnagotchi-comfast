@@ -16,6 +16,20 @@ Getting a **Comfast CF‑922AC** USB Wi‑Fi dongle working on a **pwnagotchi**
 > - **`0bda:…` Realtek → RTL8812AU** — needs the out‑of‑tree `8812au` DKMS driver.
 >   See **[Realtek RTL8812AU](#realtek-rtl8812au)**.
 
+## Quick install (MediaTek MT7612U)
+One command does everything below except disabling the internal Wi‑Fi (the
+lock‑yourself‑out step, kept manual). Run it on the Pi with the dongle plugged in:
+```bash
+git clone https://github.com/wsvdmeer/pwnagotchi-comfast
+cd pwnagotchi-comfast
+sudo ./install.sh NL           # your ISO country code (default NL)
+sudo systemctl restart pwnagotchi
+# verify it hops (2.4 + 5 GHz):
+for i in $(seq 1 6); do iw dev wlan1mon info | grep -i channel; sleep 2; done
+```
+It's idempotent and reversible (`sudo ./uninstall.sh`). Prefer to understand each
+step, or on the Realtek variant? Follow the manual recipe below.
+
 ## Requirements
 - Pi with a USB **host** port (see the single‑port note for the Zero).
 - A **strong power supply** — these adapters are power‑hungry; brown‑outs are the #1 gotcha.
